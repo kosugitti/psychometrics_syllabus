@@ -68,6 +68,7 @@ model{
 
 これを使って，体重のデータを分析してみましょう。コード\ref{code:15_02}を実行し，図\ref{fig:15_03}のような結果を得ます。
 \begin{lstlisting}[language=c++,label={code:15_02},caption={混合分布モデルのコード}]
+dat <- read_csv("Weight.csv")
 dat1 <- dat %>%
   dplyr::filter(date > "2019/01/01") %>%
   dplyr::filter(date < "2021/01/01")

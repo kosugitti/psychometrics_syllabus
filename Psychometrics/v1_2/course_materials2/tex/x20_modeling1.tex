@@ -170,7 +170,7 @@ mean of x mean of y
 
 モデリング上ではこれをどう表現すれば良いでしょうか。これは実は簡単で，分散が実験群と統制群で異なるというのですから，別々に推定してやれば良いのです。
 
-\begin{lstlisting}[language=C++,label={code:06_04},caption={分散が異なる場合の推定モデル}]
+\begin{lstlisting}[language=C++,label={stan:06_04},caption={分散が異なる場合の推定モデル}]
         ...
 parameters{
     real mu1;
@@ -279,7 +279,7 @@ generated quantities{
 この差についての量的な評価については，\keyterm{効果量}{こうかりょう}{effect size}という指標で表現されるのでした。効果量とは，標準化された差の大きさです。標準化するというのは，標準偏差で割って幅を整える，あるいは標準偏差何個分という単位で表現することでもあります。比べられるスコアはさまざまですから，その標準偏差で表現することで一般的に議論できるのです。平均値の差の検定においては，\keyterm{Cohenのd}{Cohenのd}{Cohen's d}などが指標としても用いられますが，それは$\frac{\bar{X}_1-\bar{X}_2}{\sigma}$で計算されるのでした。
 
 これは生成量を使って簡単に計算できます。今回の場合，計算する場合は，生成量に次のようにすれば良いのです。
-\begin{lstlisting}[language=C++,label={code:06_07},caption={生成量ブロックで効果量の算出}]
+\begin{lstlisting}[language=C++,label={stan:06_07},caption={生成量ブロックで効果量の算出}]
     ...
 generated quantities{
     real diff;
