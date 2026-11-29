@@ -102,6 +102,9 @@ Psychometrics/
 
 ## ビルド時の注意
 
+- **応用テキスト(後期・`v1_2/course_materials2/`)のコードの正本は `v1_2/course_materials2/R_source_course2/`**(2021年の授業日ごとの R と `cmdstan/` の Stan)。掲載コード・出力・図・Stan のファイル名はここに合わせる(2026-11-29 に全面的に照合して 3.3.13)。伴走サイトの各回のコードはテキストの掲載コードから生成されるので，テキストを直したら kosugi-stats の `tools/make_dkiso2_codes.py` を回す
+- **compile*.sh の版数の書き換えは一時ファイル経由**(2026-11-29)。以前の `cat X.tex | (rm X.tex; sed > X.tex)` は混んでいると原本を空にした(Dkiso2_book2.tex が消え .old から復元)。元の書き方に戻さない
+- **Rの出力に `ℹ`(U+2139)を貼らない**。HaranoAji に字がなく文字化けする。tibble の `# ℹ 11 more rows` は `# i 11 more rows` にする
 - compile系スクリプトは **`--push` を付けたときだけ** commit/push する（既定はコンパイルのみ）
 - **bibは `~/Dropbox/myBiber.bib` 一本**。`myStyle.sty` が `../../../myBiber.bib` を直接引く。独自bibの複製は作らない（2026-08-23 に統合。以前は compile が毎回 syllabus_bib.bib へコピーしていた）。`sbib.bib` は v1_2 の旧KDP版が参照しているので残置
 - **中間ファイルはcompile系スクリプトが最後に消す**。`.gitignore` にも登録済みなので、章別コンパイルの副産物（ch*.log 等）がgitに入ることはない
