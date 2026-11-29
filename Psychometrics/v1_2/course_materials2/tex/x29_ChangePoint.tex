@@ -21,6 +21,26 @@
 \section{混合分布モデルの応用}
 データが10年分というのはちょっと多いですから，少し時期を区切ることにします。
 2019年から2020年の2年間に限定したデータが，図\ref{fig:15_02}になります。
+データの読み込みと図\ref{fig:15_01}，図\ref{fig:15_02}の描画は，コード\ref{code:15_01}のようにしています。2019年から2020年のデータは\verb|dat1|という名前にしておきます。
+\begin{lstlisting}[language=c++,label={code:15_01},caption={体重データの読み込みと描画}]
+dat <- read_csv("Weight.csv")
+# 図15.1 全期間のデータ
+dat %>%
+  mutate(date = as.Date(date)) %>%
+  ggplot(aes(x = date, y = weight)) +
+  geom_point() +
+  scale_x_date(date_breaks = "6 month")
+
+# 図15.2 2019年から2020年のデータ
+dat1 <- dat %>%
+  dplyr::filter(date > "2019/01/01") %>%
+  dplyr::filter(date < "2021/01/01")
+dat1 %>%
+  mutate(date = as.Date(date)) %>%
+  ggplot(aes(x = date, y = weight)) +
+  geom_point() +
+  scale_x_date(date_breaks = "2 month")
+\end{lstlisting}
 \begin{figure}[ht]
 	\begin{center}
 		\includegraphics[width=0.8\linewidth,keepaspectratio]{../images/28_ChangePoint/Rplot28_02.png}
@@ -39,9 +59,9 @@
 
 ここで$\theta_j$としたのは，観測時点$j$ごとに$\theta$が変わるという想定です。どちらのモードになるのかは一定の数字というより，毎回違っているように思えたのでそのようにしてみました。
 さてこれをStanで実装するにはどうすれば良いのでしょうか。そう，\verb|log_sum_exp|関数を使って，2つの状態をベクトルで表記し，それを足し合わせる必要があるんでしたね。
-実際にコードにしてみたのがコード\ref{stan:15_01}です。
+実際にコードにしてみたのがコード\ref{stan:15_02}です。
 
-\begin{lstlisting}[language=C++,label={stan:15_01},caption={2つの体重モードモデル}]
+\begin{lstlisting}[language=C++,label={stan:15_02},caption={2つの体重モードモデル}]
 data{
   int L;
   array[L] real W;
@@ -66,20 +86,41 @@ model{
 }
 \end{lstlisting}
 
-これを使って，体重のデータを分析してみましょう。コード\ref{code:15_02}を実行し，図\ref{fig:15_03}のような結果を得ます。
-\begin{lstlisting}[language=c++,label={code:15_02},caption={混合分布モデルのコード}]
-dat <- read_csv("Weight.csv")
-dat1 <- dat %>%
-  dplyr::filter(date > "2019/01/01") %>%
-  dplyr::filter(date < "2021/01/01")
-
+これを使って，体重のデータを分析してみましょう。コード\ref{stan:15_02}を\verb|changePoint1.stan|という名前で保存し，コード\ref{code:15_03}を実行します。
+\begin{lstlisting}[language=c++,label={code:15_03},caption={混合分布モデルのコード}]
 model <- cmdstanr::cmdstan_model("changePoint1.stan")
 dataSet <- list(L = NROW(dat1), W = dat1$weight)
 fit <- model$sample(
-  data = dataSet, 
-  chains = 4, 
-  parallel_chains = 4, 
+  data = dataSet,
+  chains = 4,
+  parallel_chains = 4,
   seed = 12345)
+\end{lstlisting}
+推定が終わったら，結果を図にしてみましょう(コード\ref{code:15_04})。各時点の$\theta_j$のEAP推定値が0.5を超えた日を軽いモード，そうでない日を重いモードとして色を分け(水色の点が軽いモード，赤い点が重いモード)，2つのモードの平均値$\mu_1,\mu_2$のEAP推定値を横線(黒が$\mu_1$，赤が$\mu_2$)で引いています。\verb|mu|は\verb|ordered|型ですから，\verb|mu[1]|が軽いほう，\verb|mu[2]|が重いほうの平均値になります。また\verb|theta|は観測時点の数だけあり，要約の表では名前の順(\verb|theta[1]|，\verb|theta[10]|，\verb|theta[100]|，\ldots)に並んでいますので，名前から番号を取り出して時点の順に並べ直しています。これで図\ref{fig:15_03}のような結果を得ます。
+\begin{lstlisting}[language=c++,label={code:15_04},caption={混合分布モデルの結果を描く}]
+est1 <- fit %>%
+  MCMCtoDF() %>%
+  MCMCsummary() %>%
+  mutate(EAP = as.numeric(EAP))
+# 2つのモードの平均値(mu[1]が軽いほう，mu[2]が重いほう)
+mu <- est1 %>%
+  dplyr::filter(str_detect(name, "mu")) %>%
+  pull(EAP)
+# 各時点のtheta(軽いモードである確率)を時点の順に並べる
+theta <- est1 %>%
+  dplyr::filter(str_detect(name, "theta")) %>%
+  mutate(time = str_extract(name, "\\d+") %>% as.numeric()) %>%
+  arrange(time)
+
+dat1 %>%
+  mutate(date = as.Date(date),
+         FLG = if_else(theta$EAP > 0.5, 1, 0)) %>%
+  ggplot(aes(x = date, y = weight, color = as.factor(FLG))) +
+  geom_point() +
+  scale_x_date(date_breaks = "2 month") +
+  geom_hline(yintercept = mu[1], color = 1) +
+  geom_hline(yintercept = mu[2], color = 2) +
+  theme(legend.position = "none")
 \end{lstlisting}
 \begin{figure}[ht]
 	\begin{center}
@@ -93,7 +134,17 @@ fit <- model$sample(
 
 とまあ，このような分析結果になったわけですが，これをみるとデータが82kgぐらいのラインを超えたかどうかで分割されているな，というのがわかります。当然，平均値の違う2つの分布を混ぜたわけですから，平均値の違いによって分かれるわけです。
 それにしても2019年の初期はどうしたんでしょうね。1月や4月は重いモード，2-3月と5月以降は軽いモードと，コロコロ入れ替わっています。
-ここでは2つのモードのどちらからデータが出てきているのか，ということだけを考えているのでこれでいいのですが，体重というのはそもそも時系列的な変化をするものですから，どこかで重くなった，どこかで軽くなった，というような時系列的なつながりについての情報が，うまくモデル化されていないように思えます。そこで，横軸が時間的な連続であるということに注意して，今度は2021年1月から11月までのデータを見てみましょう。その区間を取り出したのが図\ref{fig:15_04}になります。
+ここでは2つのモードのどちらからデータが出てきているのか，ということだけを考えているのでこれでいいのですが，体重というのはそもそも時系列的な変化をするものですから，どこかで重くなった，どこかで軽くなった，というような時系列的なつながりについての情報が，うまくモデル化されていないように思えます。そこで，横軸が時間的な連続であるということに注意して，今度は2021年1月から10月までのデータを見てみましょう。その区間を取り出したのが図\ref{fig:15_04}になります。取り出したデータは\verb|dat2|という名前にしておきます(コード\ref{code:15_05})。
+\begin{lstlisting}[language=c++,label={code:15_05},caption={2021年のデータを取り出す}]
+dat2 <- dat %>%
+  dplyr::filter(date > "2021/01/01") %>%
+  dplyr::filter(date < "2021/11/01")
+dat2 %>%
+  mutate(date = as.Date(date)) %>%
+  ggplot(aes(x = date, y = weight)) +
+  geom_point() +
+  scale_x_date(date_breaks = "2 month")
+\end{lstlisting}
 
 \begin{figure}[ht]
 	\begin{center}
@@ -123,8 +174,8 @@ fit <- model$sample(
 	\end{center}
 \end{figure}
 
-設計図をもとに，コードにしてみたのがコード\ref{stan:15_03}になります。
-\begin{lstlisting}[language=C++,label={stan:15_03},caption={変化点検出のモデルコード}]
+設計図をもとに，コードにしてみたのがコード\ref{stan:15_06}になります。
+\begin{lstlisting}[language=C++,label={stan:15_06},caption={変化点検出のモデルコード}]
 data{
   int L;
   array[L] real W;
@@ -153,16 +204,29 @@ model{
 
 日々のデータが順に1からL行目まで並んでいるとします。パラメータ\verb|tau|があり，\verb|l|行目のデータが変化点\verb|tau|より前にあるときは$\mu_2,\sigma$の正規分布から，\verb|tau|より後になれば，$\mu_1,\sigma$の正規分布からデータが出てくると考えるのです。今回は後半の平均値が小さいことが明らかですから，$\mu$のベクトルを\verb|ordered|型で宣言してあります。ベクトル要素の小さい順に並びますから，前半が$\mu_2$，後半が$\mu_1$としています。
 
-これを実行して，変化点がいつになるのかを推定してみましょう。推定結果は出力\ref{MCMCout:mcmc:15_01}のようになりました。
+これを\verb|changePoint2.stan|という名前で保存し，コード\ref{code:15_07}を実行して，変化点がいつになるのかを推定してみましょう。
+\begin{lstlisting}[language=c++,label={code:15_07},caption={変化点検出モデルの推定}]
+model2 <- cmdstanr::cmdstan_model("changePoint2.stan")
+dataSet2 <- list(L = NROW(dat2), W = dat2$weight)
+fit2 <- model2$sample(
+  data = dataSet2,
+  chains = 4,
+  parallel_chains = 4,
+  seed = 12345)
+fit2 %>%
+  MCMCtoDF() %>%
+  MCMCsummary()
+\end{lstlisting}
+推定結果は出力\ref{MCMCout:mcmc:15_01}のようになりました\footnote{実行すると，最大ツリー深度(maximum treedepth)に達したという警告が出ると思います。変化点\verb|tau|のところで尤度が階段状に変わるため，サンプリングの効率が悪くなるのです。$\hat{R}$は1.1を下回っていますので，ここではこのまま進めます。このあとの折線回帰のモデル(コード\ref{stan:15_10})でも同じ警告が出ます。}。
 \begin{MCMCout}{}{mcmc:15_01}
 	\begin{verbatim}
-# A tibble: 4 × 7
-  name        EAP       MED       MAP        SD       L95       U95
-  <chr> <num:.3!> <num:.3!> <num:.3!> <num:.3!> <num:.3!> <num:.3!>
-1 mu[1]    82.770    82.769    82.762     0.062    82.648    82.893
-2 mu[2]    78.891    78.892    78.896     0.060    78.775    79.008
-3 sigma     0.750     0.749     0.747     0.031     0.693     0.812
-4 tau     144.642   144.578   144.431     0.646   143.321   146.190
+# A tibble: 4 × 8
+  name        EAP       MED       MAP        SD       L95       U95      Rhat
+  <chr> <num:.3!> <num:.3!> <num:.3!> <num:.3!> <num:.3!> <num:.3!> <num:.3!>
+1 mu[1]    78.885    78.882    78.875     0.054    78.785    78.995     1.018
+2 mu[2]    82.771    82.770    82.754     0.059    82.661    82.888     1.005
+3 sigma     0.746     0.746     0.742     0.031     0.687     0.806     1.034
+4 tau     144.681   144.600   144.212     0.655   143.457   146.181     1.009
 \end{verbatim}
 \end{MCMCout}
 
@@ -176,7 +240,25 @@ model{
 1 2021-05-23 06:50:57   80.6      26\end{verbatim}
 \end{Rscreen}
 
-違いがわかるようにデータとモデルの推定値を合わせたのが，図\ref{fig:15_06}です。
+違いがわかるようにデータとモデルの推定値を合わせたのが，図\ref{fig:15_06}です。描画のコードはコード\ref{code:15_08}です。各パラメータのMAP推定値を取り出し，変化点の前後でそれぞれの平均値の線を引き，変化点の位置に縦線を引いています。
+\begin{lstlisting}[language=c++,label={code:15_08},caption={変化点と平均値を描く}]
+Est2 <- fit2 %>%
+  MCMCtoDF() %>%
+  group_by(name) %>%
+  summarise(MAP = map_estimation(value)) %>%
+  pivot_wider(names_from = name, values_from = MAP) %>%
+  rename(mu1 = "mu[1]", mu2 = "mu[2]")
+
+dat2 %>%
+  rowid_to_column("Date") %>%
+  ggplot(aes(x = Date, y = weight)) +
+  geom_point() +
+  annotate("segment", x = 1, xend = Est2$tau,
+           y = Est2$mu2, yend = Est2$mu2, color = 2) +
+  annotate("segment", x = Est2$tau, xend = NROW(dat2),
+           y = Est2$mu1, yend = Est2$mu1, color = 2) +
+  geom_vline(xintercept = Est2$tau, color = 3, linewidth = 2)
+\end{lstlisting}
 \begin{figure}[ht]
 	\begin{center}
 		\includegraphics[width=0.8\linewidth,keepaspectratio]{../images/28_ChangePoint/Rplot28_05.png}
@@ -187,7 +269,18 @@ model{
 このようにして，ここで様相が変わったのだなということを，データから見出すことができました。
 
 \section{折線回帰}
-先ほどは，変化点を機に平均値が変わる，というモデルでした。では次のような分布の場合はどうなるでしょうか。今度は2016年に注目してみました(図\ref{fig:15_07})。
+先ほどは，変化点を機に平均値が変わる，というモデルでした。では次のような分布の場合はどうなるでしょうか。今度は2016年に注目してみました(図\ref{fig:15_07})。データを取り出すコードはコード\ref{code:15_09}です。取り出したデータは\verb|dat3|とし，あとで使うので，\verb|rowid_to_column|関数でデータの行番号を\verb|cDate|という変数にしておきます。
+\begin{lstlisting}[language=c++,label={code:15_09},caption={2016年のデータを取り出す}]
+dat3 <- dat %>%
+  dplyr::filter(date > "2016/01/01") %>%
+  dplyr::filter(date < "2016/12/10") %>%
+  rowid_to_column("cDate")
+dat3 %>%
+  mutate(date = as.Date(date)) %>%
+  ggplot(aes(x = date, y = weight)) +
+  geom_point() +
+  scale_x_date(date_labels = "%m/%d")
+\end{lstlisting}
 \begin{figure}[ht]
 	\begin{center}
 		\includegraphics[width=0.8\linewidth,keepaspectratio]{../images/28_ChangePoint/Rplot28_06.png}
@@ -208,8 +301,8 @@ model{
 	\end{center}
 \end{figure}
 
-設計図をもとに，コードにしてみたのがコード\ref{stan:15_04}になります。
-\begin{lstlisting}[language=C++,label={stan:15_04},caption={折線回帰のモデルコード}]
+設計図をもとに，コードにしてみたのがコード\ref{stan:15_10}になります。
+\begin{lstlisting}[language=C++,label={stan:15_10},caption={折線回帰のモデルコード}]
 data{
   int L; // data length
   array[L] real W;
@@ -241,21 +334,51 @@ model{
 }
 \end{lstlisting}
 回帰係数を正・負に限定するところは，パラメータの宣言で\verb|<lower=0>|や\verb|<upper=0>|としていることで表現しています。あとはデータが出てくる正規分布の平均に，線形モデルが入っているだけですね。
-これを実行すると，出力\ref{MCMCout:mcmc:15_02}のような結果が得られます。データの187行目(2016/08/01)あたりが変化点ですかね。95\%区間で言うと185行目(2016/07/30)から188行目(2016/08/02)の間に変化点があると言えそうです。
+説明変数\verb|X|には，さきほど作った行番号\verb|cDate|を渡します。つまり体重を「何番目の記録か」で説明するわけです。こうしておくと，変化点\verb|tau|(何行目か)と\verb|X|が同じ目盛りになります。
+コード\ref{stan:15_10}を\verb|changePoint3.stan|という名前で保存し，コード\ref{code:15_11}を実行すると，出力\ref{MCMCout:mcmc:15_02}のような結果が得られます。
+\begin{lstlisting}[language=c++,label={code:15_11},caption={折線回帰モデルの推定}]
+model3 <- cmdstanr::cmdstan_model("changePoint3.stan")
+dataSet3 <- list(L = NROW(dat3), X = dat3$cDate, W = dat3$weight)
+fit3 <- model3$sample(
+  data = dataSet3,
+  chains = 4,
+  parallel_chains = 4,
+  seed = 8931)
+fit3 %>%
+  MCMCtoDF() %>%
+  MCMCsummary()
+\end{lstlisting}
+データの187行目(2016/08/01)あたりが変化点ですかね。95\%区間で言うと181行目(2016/07/22)から189行目(2016/08/04)の間に変化点があると言えそうです。
 \begin{MCMCout}{}{mcmc:15_02}
 	\begin{verbatim}
-# A tibble: 6 × 7
-  name           EAP       MED       MAP        SD       L95       U95
-  <chr>    <num:.3!> <num:.3!> <num:.3!> <num:.3!> <num:.3!> <num:.3!>
-1 beta0[1]    81.871    81.872    81.874     0.075    81.721    82.014
-2 beta0[2]    70.548    70.551    70.549     0.380    69.793    71.274
-3 beta1a      -0.043    -0.043    -0.043     0.001    -0.044    -0.041
-4 beta1b       0.026     0.026     0.026     0.002     0.023     0.029
-5 sigma        0.499     0.498     0.497     0.021     0.461     0.543
-6 tau        187.135   187.326   187.460     0.832   185.057   188.215
+# A tibble: 6 × 8
+  name           EAP       MED       MAP        SD       L95       U95      Rhat
+  <chr>    <num:.3!> <num:.3!> <num:.3!> <num:.3!> <num:.3!> <num:.3!> <num:.3!>
+1 beta0[1]    81.872    81.871    81.871     0.073    81.731    82.019     1.020
+2 beta0[2]    70.484    70.500    70.502     0.393    69.687    71.223     1.017
+3 beta1a      -0.043    -0.043    -0.043     0.001    -0.044    -0.041     1.025
+4 beta1b       0.026     0.026     0.026     0.002     0.023     0.029     1.018
+5 sigma        0.500     0.499     0.500     0.021     0.460     0.543     1.006
+6 tau        186.786   187.276   187.724     1.859   180.634   188.560     1.037
 \end{verbatim}
 \end{MCMCout}
-そして回帰係数をプロットしてみました(図\ref{fig:15_09})。なかなかデータにフィットしていそうです。
+そして回帰係数をプロットしてみました(図\ref{fig:15_09})。前半と後半の回帰直線を赤い破線で，変化点を緑の縦線で描いています(コード\ref{code:15_12})。なかなかデータにフィットしていそうです。
+\begin{lstlisting}[language=c++,label={code:15_12},caption={折線回帰の結果を描く}]
+Est3 <- fit3 %>%
+  MCMCtoDF() %>%
+  group_by(name) %>%
+  summarise(MAP = map_estimation(value)) %>%
+  pivot_wider(names_from = name, values_from = MAP) %>%
+  rename(beta0a = "beta0[1]", beta0b = "beta0[2]")
+
+ggplot() +
+  geom_point(data = dat3, aes(x = cDate, y = weight)) +
+  stat_function(fun = function(x) Est3$beta0a + Est3$beta1a * x,
+                color = 2, linetype = 2, linewidth = 2) +
+  stat_function(fun = function(x) Est3$beta0b + Est3$beta1b * x,
+                color = 2, linetype = 2, linewidth = 2) +
+  geom_vline(xintercept = Est3$tau, color = 3, linewidth = 2)
+\end{lstlisting}
 
 
 \begin{figure}[ht]
@@ -271,7 +394,7 @@ model{
 変化点$\tau$のあるところで2つの回帰線は交わる，つまり同じ値になるはずですから，$\beta_{0a}+\beta_{1a}\tau = \beta_{0b}+\beta_{1b}\tau$という式が成り立つはずです。ここから逆算して，
 \[ \beta_{0a} + \beta_{1a}\tau - \beta_{1b}\tau = \beta_{0b} \]
 と考えることができますから，推定するパラメータを1つ減らすことができます。
-\begin{lstlisting}[language=C++,label={stan:15_05},caption={折線回帰のモデルコード2}]
+\begin{lstlisting}[language=C++,label={stan:15_13},caption={折線回帰のモデルコード2}]
 ...(前略)...
 parameters{
   real<lower=100,upper=250> tau;
@@ -285,9 +408,46 @@ transformed parameters{
   real beta0b;
   beta0b = beta0a + ((beta1a-beta1b) * tau);
 }
-...(後略)...
+
+model{
+  for(l in 1:L){
+    if( l < tau ){
+      W[l] ~ normal( beta0a + (beta1a * X[l]),sigma);
+    }else{
+      W[l] ~ normal( beta0b + (beta1b * X[l]),sigma);
+    }
+  }
+
+  beta1a ~ normal(0,5);
+  beta1b ~ normal(0,5);
+  sigma ~ cauchy(0,5);
+}
 \end{lstlisting}
-このコード\ref{stan:15_05}にあるように，\verb|beta0b|を計算式から出すようにして，改めて推定をした結果が図\ref{fig:15_10}になります。これだと変化点が前にずれて，データの169行目(2016/07/10)で心がポッキリ折れていることがわかります。
+このコード\ref{stan:15_13}にあるように，\verb|beta0b|を計算式から出すようにします。前略したdataブロックはコード\ref{stan:15_10}と同じです。modelブロックでは，切片を\verb|beta0[1]|，\verb|beta0[2]|から\verb|beta0a|，\verb|beta0b|に書き換えています。また，切片の事前分布の行(\verb|beta0 ~ normal(70,10);|)はなくなっています。\verb|beta0b|は計算で決まりますし，\verb|beta0a|には事前分布を指定しない(一様分布に任せる)ことにしました。これを\verb|changePoint3b.stan|という名前で保存し，コード\ref{code:15_14}で改めて推定をした結果が図\ref{fig:15_10}になります。
+\begin{lstlisting}[language=c++,label={code:15_14},caption={変化点を合わせた折線回帰の推定と描画}]
+model3b <- cmdstanr::cmdstan_model("changePoint3b.stan")
+fit3b <- model3b$sample(
+  data = dataSet3,
+  chains = 4,
+  parallel_chains = 4,
+  seed = 8931)
+Est3b <- fit3b %>%
+  MCMCtoDF() %>%
+  group_by(name) %>%
+  summarise(MAP = map_estimation(value)) %>%
+  pivot_wider(names_from = name, values_from = MAP)
+
+ggplot() +
+  geom_point(data = dat3, aes(x = cDate, y = weight)) +
+  stat_function(fun = function(x) Est3b$beta0a + Est3b$beta1a * x,
+                xlim = c(1, Est3b$tau),
+                color = 2, linetype = 2, linewidth = 2) +
+  stat_function(fun = function(x) Est3b$beta0b + Est3b$beta1b * x,
+                xlim = c(Est3b$tau, NROW(dat3)),
+                color = 2, linetype = 2, linewidth = 2) +
+  geom_vline(xintercept = Est3b$tau, color = 3, linewidth = 2)
+\end{lstlisting}
+これだと変化点が前にずれて，データの169行目(2016/07/10)で心がポッキリ折れていることがわかります。
 \begin{figure}[ht]
 	\begin{center}
 		\includegraphics[width=0.8\linewidth,keepaspectratio]{../images/28_ChangePoint/Rplot28_08.png}

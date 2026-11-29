@@ -90,7 +90,7 @@ model{
 \begin{figure}[ht]
 	\begin{center}
 		\includegraphics[width=0.8\linewidth,keepaspectratio]{../images/29_SSpace/Rplot29_01.png}
-		\caption{2020年の体重変化}
+		\caption{2020年以降の体重変化}
 		\label{fig:16_03}
 	\end{center}
 \end{figure}
@@ -157,7 +157,7 @@ plot(g)
 \begin{figure}[ht]
 	\begin{center}
 		\includegraphics[width=0.8\linewidth,keepaspectratio]{../images/29_SSpace/Rplot29_02.png}
-		\caption{2020年の体重変化をモデルで追跡してみた結果}
+		\caption{2020年以降の体重変化をモデルで追跡してみた結果}
 		\label{fig:16_04}
 	\end{center}
 \end{figure}
@@ -306,9 +306,9 @@ dataSet <- list(L = NROW(fullDays), W = fullDays$weight,
 \end{lstlisting}
 欠測値の数は，オブジェクト\verb|fullDays|の\verb|weight|変数が999かどうかを判定させ(\verb|==|でイコールかどうかという論理判断になります)，条件が合致した数を数え上げるという方法をとっています。
 
-推定は，コード\ref{stan:16_05}を\verb|StateSpaceMiss.stan|という名前で保存し，次のように行います(コード\ref{code:16_07})。結果の集計はコード\ref{code:16_02}とほぼ同じですが，あとで別のモデルにも使えるように関数にしておきます。
+推定は，コード\ref{stan:16_05}を\verb|StateSpace2.stan|という名前で保存し，次のように行います(コード\ref{code:16_07})。結果の集計はコード\ref{code:16_02}とほぼ同じですが，あとで別のモデルにも使えるように関数にしておきます。
 \begin{lstlisting}[language=c++,label={code:16_07},caption={欠測値補間モデルの推定}]
-model2 <- cmdstan_model("StateSpaceMiss.stan")
+model2 <- cmdstan_model("StateSpace2.stan")
 fit2 <- model2$sample(
   data = dataSet,
   chains = 4,
@@ -387,6 +387,7 @@ g <- ggplot(data = plot.tmp) +
   scale_x_date(date_breaks = "1 month", 
                 limits = as.Date(c("2020-01-01", "2020-05-01"))) +
   theme(legend.position = "none")
+plot(g)
 \end{lstlisting}
 \paragraph{プログラム解説}
 \begin{description}
@@ -418,39 +419,46 @@ g <- ggplot(data = plot.tmp) +
 ところで，測定していないはずの日も補間できるよ，ということを考えてみると，これはすごいことだと思いませんか。そうです，未来の値ももちろん「測定していない日」ですから，このモデルを使うと未来予測ができるのです！すごい！
 
 早速同じコードで，日程を未来に飛ばしてみましょう。データは2021年12月06日までしかありません\footnote{この原稿は2021年12月10日17時に執筆しています。}から，2021年12月31日までデータを伸ばし，推定してみようではありませんか。
-データの期間を2021年12月31日まで伸ばして，同じ手順を繰り返すだけです(コード\ref{code:16_09})。最後の数行で，作図の範囲を2021年5月からに変えています。
+データの期間を2021年12月31日まで伸ばして，同じ手順を繰り返すだけです(コード\ref{code:16_09})。推定の結果は\verb|fit3|に入れておきます。作図はコード\ref{code:16_08}と同じで，表示する範囲だけを2021年5月からに変えています。
 \begin{lstlisting}[language=c++,label={code:16_09},caption={年末までデータを伸ばして推定する}]
 fullDays <-
   data.frame(date = as.Date("2020/01/01"):as.Date("2021/12/31")) %>%
   mutate(date = as.Date(date, origin = "1970-01-01")) %>%
   left_join(dat1, by = "date") %>%
-  tidyr::replace_na(list(weight = 999, bodyFat = 999))
+  tidyr::replace_na(list(weight = 999))
 dataSet <- list(L = NROW(fullDays), W = fullDays$weight,
                 Nmiss = sum(fullDays$weight == 999))
-fit2 <- model2$sample(
+fit3 <- model2$sample(
   data = dataSet,
   chains = 4,
   parallel_chains = 4
 )
-fit2.df <- summaryFunction(fit2)
-Est2 <- fit2.df %>%
+fit3.df <- summaryFunction(fit3)
+Est3 <- fit3.df %>%
   dplyr::filter(str_detect(Varname, "mu")) %>%
   dplyr::filter(!str_detect(Varname, "muZero")) %>%
   dplyr::mutate(ID = str_extract(Varname, pattern = "\\d+") %>%
   as.numeric()) %>%
   arrange(ID) %>%
   select(ID, MAP, U95, L95)
-Est2miss <- fit2.df %>%
+Est3miss <- fit3.df %>%
   dplyr::filter(str_detect(Varname, "Miss_W")) %>%
   dplyr::mutate(ID = str_extract(Varname, pattern = "\\d+") %>%
   as.numeric()) %>%
   arrange(ID) %>%
   select(ID, MAP, U95, L95)
-plot.tmp <- plotFunction(fullDays, Est2, Est2miss)
-g2 <- g %+% plot.tmp +
-  scale_x_date(date_breaks = "1 month",
-               limits = as.Date(c("2021-05-01", "2021-12-31")))
-plot(g2)
+plot.tmp <- plotFunction(fullDays, Est3, Est3miss)
+g <- ggplot(data = plot.tmp) +
+  geom_point(aes(x = date, y = weight2)) +
+  geom_errorbar(aes(x = date, y = weight2, ymin = weight2L, 
+                    ymax = weight2U, color = palette()[2])) +
+  geom_point(aes(x = date, y = MAP, color = palette()[3])) +
+  geom_errorbar(aes(x = date, y = MAP, ymin = L95, 
+                    ymax = U95, color = palette()[4])) +
+  scale_x_date(date_breaks = "1 month", 
+                limits = as.Date(c("2021-05-01", "2021-12-31"))) +
+  theme(legend.position = "none")
+plot(g)
 \end{lstlisting}
 実行した結果は次のような図\ref{fig:16_07}として得られます。
 \begin{figure}[ht]
@@ -468,12 +476,12 @@ plot(g2)
 # Rowwise: 
      ID date       weight bodyFat   MAP   U95   L95   FLG weight2 weight2U
   <dbl> <date>      <dbl>   <dbl> <dbl> <dbl> <dbl> <dbl>   <dbl>    <dbl>
-1   738 2021-12-26    999     999  82.3  83.8  80.5     2    82.1     84.0
-2   739 2021-12-27    999     999  82.3  83.8  80.5     2    82.1     84.0
-3   740 2021-12-28    999     999  82.4  83.9  80.5     2    81.9     84.0
-4   741 2021-12-29    999     999  82.3  83.9  80.5     2    82.1     84.1
-5   742 2021-12-30    999     999  82.2  84.0  80.4     2    82.2     84.1
-6   743 2021-12-31    999     999  82.3  84.0  80.4     2    82.2     84.2
+1   738 2021-12-26    999      NA  82.3  83.8  80.5     2    82.1     84.0
+2   739 2021-12-27    999      NA  82.3  83.8  80.5     2    82.1     84.0
+3   740 2021-12-28    999      NA  82.4  83.9  80.5     2    81.9     84.0
+4   741 2021-12-29    999      NA  82.3  83.9  80.5     2    82.1     84.1
+5   742 2021-12-30    999      NA  82.2  84.0  80.4     2    82.2     84.1
+6   743 2021-12-31    999      NA  82.3  84.0  80.4     2    82.2     84.2
 # ℹ 1 more variable: weight2L <dbl>
 \end{lstlisting}
 未来の状態$\mu$は82.3のあたりでほぼ固定，それに伴って想定される体重\verb|weight2|も82.1程度ですが，幅がどんどんと広くなっていってます。可能性として，80kgに落ちているかもしれませんし，84kgになっているかもしれない，というのが現時点での予測になります。
@@ -524,33 +532,41 @@ model{
 \end{lstlisting}
 コードは2階差分になっているので，状態は3時点目からしか推定できません。最初の2行で$\mu_1,\mu_2$をメカニズムに沿って推定し，変化が取れるようになってから，は2階差分のコードで推定します。\verb|for|文が3から始まっていることに注意してください。
 
-このコードを\verb|StateSpaceTrend.stan|という名前で保存し，年末までのデータとプロット関数を使って推定します(コード\ref{code:16_12})。
+このコードを\verb|StateSpace3.stan|という名前で保存し，年末までのデータとプロット関数を使って推定します(コード\ref{code:16_12})。ここではMCMCサンプルを多めにとることにして，\verb|iter_sampling = 5000|で1チェインあたり5000個のサンプルを得ています。
 \begin{lstlisting}[language=c++,label={code:16_12},caption={2階差分トレンドモデルの推定}]
-model3 <- cmdstan_model("StateSpaceTrend.stan")
-fit3 <- model3$sample(
+model3 <- cmdstan_model("StateSpace3.stan")
+fit4 <- model3$sample(
   data = dataSet,
   chains = 4,
-  parallel_chains = 4
+  parallel_chains = 4,
+  iter_sampling = 5000
 )
-fit3.df <- summaryFunction(fit3)
-Est3 <- fit3.df %>%
+fit4.df <- summaryFunction(fit4)
+Est4 <- fit4.df %>%
   dplyr::filter(str_detect(Varname, "mu")) %>%
   dplyr::filter(!str_detect(Varname, "muZero")) %>%
   dplyr::mutate(ID = str_extract(Varname, pattern = "\\d+") %>%
   as.numeric()) %>%
   arrange(ID) %>%
   select(ID, MAP, U95, L95)
-Est3miss <- fit3.df %>%
+Est4miss <- fit4.df %>%
   dplyr::filter(str_detect(Varname, "Miss_W")) %>%
   dplyr::mutate(ID = str_extract(Varname, pattern = "\\d+") %>%
   as.numeric()) %>%
   arrange(ID) %>%
   select(ID, MAP, U95, L95)
-plot.tmp <- plotFunction(fullDays, Est3, Est3miss)
-g3 <- g %+% plot.tmp +
-  scale_x_date(date_breaks = "1 month",
-               limits = as.Date(c("2021-05-01", "2021-12-31")))
-plot(g3)
+plot.tmp <- plotFunction(fullDays, Est4, Est4miss)
+g <- ggplot(data = plot.tmp) +
+  geom_point(aes(x = date, y = weight2)) +
+  geom_errorbar(aes(x = date, y = weight2, ymin = weight2L, 
+                    ymax = weight2U, color = palette()[2])) +
+  geom_point(aes(x = date, y = MAP, color = palette()[3])) +
+  geom_errorbar(aes(x = date, y = MAP, ymin = L95, 
+                    ymax = U95, color = palette()[4])) +
+  scale_x_date(date_breaks = "1 month", 
+                limits = as.Date(c("2021-05-01", "2021-12-31"))) +
+  theme(legend.position = "none")
+plot(g)
 \end{lstlisting}
 推定した結果が次の図\ref{fig:16_08}になります。
 \begin{figure}[ht]
@@ -561,7 +577,7 @@ plot(g3)
 	\end{center}
 \end{figure}
 
-これを見ると，それまでの増加傾向を反映して，年末には83.7kg，最悪の場合86.5kgまで増えている可能性があることがわかります\footnote{なんてこった，まだ執筆中は答えが出ていませんが，この予測通りになったらとんでもないことですよ。だって私は20代66kgだったんです。あの頃から20kgも増えている自分の未来なんて想像したくないですよ。またダイエット始めるかなぁ。}\footnote{2022/01/15追記。2021/12/31,6:07AMの記録は82.3kg,体脂肪率26.6\%でした。ちゃんと確信区間の中に入ってますね！}。
+これを見ると，それまでの増加傾向を反映して，年末には83.9kg，最悪の場合86.7kgまで増えている可能性があることがわかります\footnote{なんてこった，まだ執筆中は答えが出ていませんが，この予測通りになったらとんでもないことですよ。だって私は20代66kgだったんです。あの頃から20kgも増えている自分の未来なんて想像したくないですよ。またダイエット始めるかなぁ。}\footnote{2022/01/15追記。2021/12/31,6:07AMの記録は82.3kg,体脂肪率26.6\%でした。ちゃんと確信区間の中に入ってますね！}。
 
 \begin{lstlisting}[language=c++,label={code:16_13},caption={2階差分トレンドで予想される2021年末の体重(一部略)}]
 > plot.tmp %>% tail()
@@ -569,12 +585,12 @@ plot(g3)
 # Rowwise: 
      ID date       weight bodyFat   MAP   U95   L95   FLG weight2 weight2U
   <dbl> <date>      <dbl>   <dbl> <dbl> <dbl> <dbl> <dbl>   <dbl>    <dbl>
-1   738 2021-12-26    999     999  83.2  85.5  82.0     2    83.1     85.6
-2   739 2021-12-27    999     999  83.3  85.7  81.9     2    83.2     85.8
-3   740 2021-12-28    999     999  83.4  85.9  81.9     2    83.4     86.0
-4   741 2021-12-29    999     999  83.5  86.0  81.9     2    83.7     86.1
-5   742 2021-12-30    999     999  83.5  86.2  81.9     2    83.5     86.3
-6   743 2021-12-31    999     999  83.6  86.4  81.8     2    83.7     86.5
+1   738 2021-12-26    999      NA  83.4  85.7  82.0     2    83.5     85.8
+2   739 2021-12-27    999      NA  83.5  85.9  81.9     2    83.8     86.0
+3   740 2021-12-28    999      NA  83.6  86.0  81.9     2    83.6     86.1
+4   741 2021-12-29    999      NA  83.6  86.2  81.9     2    83.8     86.3
+5   742 2021-12-30    999      NA  83.7  86.4  81.9     2    84.0     86.5
+6   743 2021-12-31    999      NA  83.7  86.5  81.8     2    83.9     86.7
 # ℹ 1 more variable: weight2L <dbl>
 \end{lstlisting}
 

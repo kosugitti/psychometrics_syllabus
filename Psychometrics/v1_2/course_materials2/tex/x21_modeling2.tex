@@ -155,12 +155,12 @@ generated quantities{
 \verb|FLG1|は\verb|if|文の中にあるように，\verb|Xpred1 > Xpred2|が成立すれば1，しなければ0になる数字です。
 \verb|FLG2|は，同じくその差分が一定の値\verb|C|を超えていれば成立，超えていなければ不成立というフラグです。ちなみにこの値\verb|C|は\verb|data|ブロックで外部から読み込むことにしてあります。
 
-これと前回のデータを使って推定させてみましょう。
+このモデルを\verb|ttest06.stan|という名前で保存し，前回のデータを使って推定させてみましょう。
 \begin{lstlisting}[language=c++,label={code:07_03},caption={優越率，閾上率を推定するコード}]
 groupA <- c(30, 50, 70, 90, 60, 50, 70, 60)
 groupB <- c(20, 40, 60, 40, 40, 50, 40, 30)
 dataSet <- list(X1 = groupA, X2 = groupB, N1 = 8, N2 = 8, C = 3)
-modelC <- cmdstanr::cmdstan_model("ttest03.stan")
+modelC <- cmdstanr::cmdstan_model("ttest06.stan")
 sampling2 <- modelC$sample(
   data = dataSet,
   chains = 4,
@@ -270,7 +270,7 @@ X2 <- rnorm(N, mu2, sig2)
 t.test(X1,X2)
 ## ベイズ推定(MCMCによるベイズ推定と差の分布)
 dataSet <- list(X1 = X1, X2 = X2, N1 = N, N2 = N, C = 3)
-modelC <- cmdstanr::cmdstan_model("ttest03.stan")
+modelC <- cmdstanr::cmdstan_model("ttest06.stan")
 sampling2 <- modelC$sample(
   data = dataSet,
   chains = 4,
@@ -313,7 +313,7 @@ sig1 <- 10
 sig2 <- 15
 N <- 3
 \end{lstlisting}
-この設定でデータを作って推定した結果は，次のようなものです。ここでは差の事後分布を見たいので，前回のコード\ref{stan:06_06}のモデルを使いました(出力\ref{MCMCout:mcmc:07_03})。
+この設定でデータを作って推定した結果は，次のようなものです。ここでは差の事後分布を見たいので，前回のコード\ref{stan:06_08}のモデルを使いました(出力\ref{MCMCout:mcmc:07_03})。
 \begin{MCMCout}{}{mcmc:07_03}
 	\begin{verbatim}
 # A tibble: 6 × 7
