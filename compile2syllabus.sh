@@ -35,7 +35,15 @@ echo "New version"$newVer
 echo "応用シラバス2A，現在のバージョンは次の通りです。"
 cat ${filename}.tex
 echo "かきかえます"
-cat ${filename}.tex | (rm ${filename}.tex; sed "s/$val/$newval/" > ${filename}.tex)
+## 2026-11-29: 原本を先に消す書き方(cat | (rm; sed >))は，混んでいると読み込む前に消えて原本が空になる(実際に起きた)。一時ファイルに書いて空でないことを確かめてから差し替える
+sed "s/$val/$newval/" ${filename}.tex > ${filename}.tex.tmp
+if [ -s ${filename}.tex.tmp ] && [ "$(wc -l < ${filename}.tex.tmp)" -eq "$(wc -l < ${filename}.tex)" ]; then
+  mv ${filename}.tex.tmp ${filename}.tex
+else
+  rm -f ${filename}.tex.tmp
+  echo "版数の書き換えに失敗しました。原本(${filename}.tex)はそのままです" >&2
+  exit 1
+fi
 echo "かきかえました"
 cat ${filename}.tex
 echo "コンパイルを始めます"
@@ -87,7 +95,15 @@ echo "New version"$newVer
 echo "応用シラバス2B，現在のバージョンは次の通りです。"
 cat ${filename}.tex
 echo "かきかえます"
-cat ${filename}.tex | (rm ${filename}.tex; sed "s/$val/$newval/" > ${filename}.tex)
+## 2026-11-29: 原本を先に消す書き方(cat | (rm; sed >))は，混んでいると読み込む前に消えて原本が空になる(実際に起きた)。一時ファイルに書いて空でないことを確かめてから差し替える
+sed "s/$val/$newval/" ${filename}.tex > ${filename}.tex.tmp
+if [ -s ${filename}.tex.tmp ] && [ "$(wc -l < ${filename}.tex.tmp)" -eq "$(wc -l < ${filename}.tex)" ]; then
+  mv ${filename}.tex.tmp ${filename}.tex
+else
+  rm -f ${filename}.tex.tmp
+  echo "版数の書き換えに失敗しました。原本(${filename}.tex)はそのままです" >&2
+  exit 1
+fi
 echo "かきかえました"
 cat ${filename}.tex
 echo "コンパイルを始めます"
